@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+
+# Environment
+.env
+.env.*
+venv/
+ENV/
+
+# IDEs
+.vscode/
+.idea/
+
+# Data / outputs
+outputs/
+uploads/
+
+# Models (large binaries) - consider using Git LFS if you want these in the repo
+Models/*.joblib
+Models/*.pkl
+
+# Logs
+*.log
+
+test.ipynb
+
+# Windows
+Thumbs.db
+.DS_Store

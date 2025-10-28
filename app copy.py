@@ -23,13 +23,14 @@ app = Flask(__name__)
 app.secret_key="hii"
 
 # --- Email configuration (used to send alerts when a flood is predicted) ---
-app.config['MAIL_SERVER'] = 'smtp.gmail.com'
-app.config['MAIL_PORT'] = 587
-app.config['MAIL_USE_TLS'] = True
-# NOTE: replace these values or set them via environment variables in production
-app.config['MAIL_USERNAME'] = 'pranavmoreji@gmail.com'
-app.config['MAIL_PASSWORD'] = 'ueynoldgsuqpnvoi'
-app.config['MAIL_DEFAULT_SENDER'] = 'pranavmoreji@gmail.com'
+app.config['MAIL_SERVER'] = os.environ.get('MAIL_SERVER', 'smtp.gmail.com')
+app.config['MAIL_PORT'] = int(os.environ.get('MAIL_PORT', 587))
+app.config['MAIL_USE_TLS'] = os.environ.get('MAIL_USE_TLS', 'True').lower() in ('1','true','yes')
+# IMPORTANT: Do NOT commit real credentials. Read username/password from env vars.
+# Set these in your environment or in a local .env file (which should be gitignored).
+app.config['MAIL_USERNAME'] = os.environ.get('MAIL_USERNAME', '')
+app.config['MAIL_PASSWORD'] = os.environ.get('MAIL_PASSWORD', '')
+app.config['MAIL_DEFAULT_SENDER'] = os.environ.get('MAIL_DEFAULT_SENDER', app.config['MAIL_USERNAME'])
 mail = Mail(app)
 
 
