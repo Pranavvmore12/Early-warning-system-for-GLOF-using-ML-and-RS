@@ -1,0 +1,744 @@
+{% extends 'home.html' %}
+
+{% block content %}
+  <div id="predictionContainer" style="display: flex; flex-direction: column; justify-content: center; align-items: center; min-height: 100vh; background: linear-gradient(to right, rgb(52, 86, 92), rgb(9, 76, 139)); padding-top: 90px; transition: background 0.6s ease;">
+    <!-- Flash Messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div style="background-color: {% if category == 'success' %}#4CAF50{% else %}#f44336{% endif %}; color: white; padding: 15px; margin-bottom: 20px; border-radius: 5px; width: 80%; max-width: 1000px; text-align: center;">
+            {{ message }}
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <h1 style="margin-bottom: 1.5rem; text-align: center; color: white;">Prediction</h1>
+    <div id="mainPredictionBox">
+      {% if prediction %}
+        <div class="result-box" style="background-color: rgba(255, 255, 255, 0.1); padding: 20px; border-radius: 5px; margin-bottom: 20px; width:80%; max-width:1000px; text-align:center;">
+          <h1 style="color: white;"><strong>{{ prediction }}</strong></h1>
+          {% if prediction_source %}
+            <div style="color:#cfe;margin-top:6px;font-size:13px;">Source: {{ prediction_source }}</div>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+
+      <form action="{{ url_for('auto_predict') }}" method="get" style="margin-bottom: 20px;">
+        <button id="autoPredictBtn" type="submit" disabled style="background: #2196F3; color: white; padding: 12px 24px; border: none; border-radius: 5px; font-size: 16px; cursor: pointer; margin-bottom: 10px;">Auto Predict from Sentinel-2</button>
+      </form>
+
+    <button id="allowFetchBtn" type="button" style="background: #607D8B; color: white; padding: 10px 18px; border: none; border-radius: 5px; font-size: 14px; cursor: pointer; margin-bottom: 10px;">Allow Sentinel Fetch</button>
+  <button type="button" id="fillSentinel2Btn" disabled style="background: #FF9800; color: white; padding: 12px 24px; border: none; border-radius: 5px; font-size: 16px; cursor: pointer; margin-bottom: 10px;">Fill from Sentinel-2</button>
+  <button type="button" id="fetchFillBtn" disabled style="background: #00bcd4; color: white; padding: 12px 24px; border: none; border-radius: 5px; font-size: 16px; cursor: pointer; margin-bottom: 10px; margin-left:8px;">Fetch + Fill</button>
+  <button type="button" id="viewFetchBtn" disabled style="background: #9C27B0; color: white; padding: 10px 18px; border: none; border-radius: 5px; font-size: 14px; cursor: pointer; margin-bottom: 10px; margin-left:8px;">View Last Fetch</button>
+  <button type="button" id="autoMonitorBtn" style="background:#e91e63;color:white;padding:12px 20px;border:none;border-radius:5px;font-size:14px;cursor:pointer;margin-left:8px;">Start Auto Monitor</button>
+  <span id="monitorStatus" style="color:#fff;margin-left:8px;font-size:14px;vertical-align:middle;"></span>
+  <div id="monitorDetails" style="color:#ddd;margin-left:8px;font-size:13px;display:inline-block;vertical-align:middle;margin-top:6px;"></div>
+  <div style="display:inline-block;margin-left:12px;vertical-align:middle;color:#fff;font-size:13px;">
+    Threshold:
+    <input id="probThreshold" type="number" min="0" max="1" step="0.01" value="0.50" style="width:68px;margin-left:6px;padding:4px;border-radius:4px;border:none;">
+  </div>
+  
+  <!-- Manual JSON input panel -->
+  <div style="width:80%; max-width:1000px; margin-top:12px; background: rgba(255,255,255,0.06); padding:12px; border-radius:8px;">
+    <h3 style="color:#fff; margin-top:0;">Manual JSON input</h3>
+    <textarea id="jsonInput" placeholder='Paste JSON here (e.g. {"Lake_Volume_million_m3": 28.6, "Lake_Area_km2": 1.02, ...})' style="width:100%;height:140px;border-radius:6px;padding:8px;border:1px solid #444;background:#111;color:#fff;font-family:monospace;"></textarea>
+    <div style="margin-top:8px; display:flex; gap:8px; align-items:center;">
+      <button id="predictJsonBtn" style="background:#2196F3;color:white;padding:10px 16px;border:none;border-radius:6px;cursor:pointer;">Predict JSON</button>
+      <button id="fillFromJsonBtn" style="background:#FF9800;color:white;padding:10px 16px;border:none;border-radius:6px;cursor:pointer;">Fill Form from JSON</button>
+      <span id="jsonResult" style="color:#9fe;margin-left:12px;"></span>
+    </div>
+  </div>
+  <div style="display:inline-block;margin-left:12px;vertical-align:middle;color:#fff;font-size:13px;">
+    Interval (s):
+    <input id="monitorInterval" type="number" min="1" max="86400" step="1" value="86400" style="width:110px;margin-left:6px;padding:4px;border-radius:4px;border:none;">
+    <span style="margin-left:12px;">Consecutive alerts:</span>
+    <input id="consecutiveAlerts" type="number" min="1" max="10" step="1" value="3" style="width:60px;margin-left:6px;padding:4px;border-radius:4px;border:none;">
+    <label style="margin-left:12px;color:#fff;font-size:13px;vertical-align:middle;"><input id="enableEmails" type="checkbox" style="margin-right:6px;"> Enable Emails</label>
+    <label style="margin-left:12px;color:#fff;font-size:13px;vertical-align:middle;"><input id="forceNoFlood" type="checkbox" style="margin-right:6px;" checked> Force No Flood</label>
+  </div>
+
+    <form id="predictionForm" onsubmit="return validateForm()" method="POST" style="width: 80%; max-width: 1000px; margin-top: 20px;" action="{{ url_for('prediction') }}">
+      <!-- First Column -->
+      <div style="display: flex; flex-wrap: wrap; gap: 15px;">
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Lake_Volume" style="color: white; font-size: 16px; margin-bottom: 5px;">Lake Volume (m³):</label>
+          <input type="number" id="Lake_Volume" name="Lake_Volume" required step="any" min="0" max="1000000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+        
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Lake_Area" style="color: white; font-size: 16px; margin-bottom: 5px;">Lake Area (km²):</label>
+          <input type="number" id="Lake_Area" name="Lake_Area" required step="any" min="0" max="1000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Water_Level" style="color: white; font-size: 16px; margin-bottom: 5px;">Water Level (m):</label>
+          <input type="number" id="Water_Level" name="Water_Level" required step="any" min="0" max="1000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Lake_Depth" style="color: white; font-size: 16px; margin-bottom: 5px;">Lake Depth (m):</label>
+          <input type="number" id="Lake_Depth" name="Lake_Depth" required step="any" min="0" max="1000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+      </div>
+
+      <!-- Second Column -->
+      <div style="display: flex; flex-wrap: wrap; gap: 15px; margin-top: 20px;">
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Water_Temperature" style="color: white; font-size: 16px; margin-bottom: 5px;">Water Temperature (°C):</label>
+          <input type="number" id="Water_Temperature" name="Water_Temperature" required step="any" min="-50" max="50" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Flow_Rate" style="color: white; font-size: 16px; margin-bottom: 5px;">Flow Rate (m³/s):</label>
+          <input type="number" id="Flow_Rate" name="Flow_Rate" required step="any" min="0" max="10000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Glacier_Meltwater_Contribution" style="color: white; font-size: 16px; margin-bottom: 5px;">Meltwater Contribution (m³):</label>
+          <input type="number" id="Glacier_Meltwater_Contribution" name="Glacier_Meltwater_Contribution" required step="any" min="0" max="1000000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Glacier_Size" style="color: white; font-size: 16px; margin-bottom: 5px;">Glacier Size (km²):</label>
+          <input type="number" id="Glacier_Size" name="Glacier_Size" required step="any" min="0" max="1000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+      </div>
+
+      <!-- Third Column -->
+      <div style="display: flex; flex-wrap: wrap; gap: 15px; margin-top: 20px;">
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Glacier_Mass_Balance" style="color: white; font-size: 16px; margin-bottom: 5px;">Glacier Mass Balance (m):</label>
+          <input type="number" id="Glacier_Mass_Balance" name="Glacier_Mass_Balance" required step="any" min="-100" max="100" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Glacier_Ice_Thickness" style="color: white; font-size: 16px; margin-bottom: 5px;">Glacier Ice Thickness (m):</label>
+          <input type="number" id="Glacier_Ice_Thickness" name="Glacier_Ice_Thickness" required step="any" min="0" max="1000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Precipitation" style="color: white; font-size: 16px; margin-bottom: 5px;">Precipitation (mm):</label>
+          <input type="number" id="Precipitation" name="Precipitation" required step="any" min="0" max="10000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Temperature" style="color: white; font-size: 16px; margin-bottom: 5px;">Temperature (°C):</label>
+          <input type="number" id="Temperature" name="Temperature" required step="any" min="-50" max="50" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+      </div>
+
+      <!-- Fourth Column -->
+      <div style="display: flex; flex-wrap: wrap; gap: 15px; margin-top: 20px;">
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Wind_Speed" style="color: white; font-size: 16px; margin-bottom: 5px;">Wind Speed (km/h):</label>
+          <input type="number" id="Wind_Speed" name="Wind_Speed" required step="any" min="0" max="300" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Humidity" style="color: white; font-size: 16px; margin-bottom: 5px;">Humidity (%):</label>
+          <input type="number" id="Humidity" name="Humidity" required step="any" min="0" max="100" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Seismic_Activity" style="color: white; font-size: 16px; margin-bottom: 5px;">Seismic Activity (magnitude):</label>
+          <input type="number" id="Seismic_Activity" name="Seismic_Activity" required step="any" min="0" max="10" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Cloud_Cover" style="color: white; font-size: 16px; margin-bottom: 5px;">Cloud Cover (%):</label>
+          <input type="number" id="Cloud_Cover" name="Cloud_Cover" required step="any" min="0" max="100" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+      </div>
+
+      <!-- Fifth Column -->
+      <div style="display: flex; flex-wrap: wrap; gap: 15px; margin-top: 20px;">
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Past_Flood_Events" style="color: white; font-size: 16px; margin-bottom: 5px;">Past Flood Events (count):</label>
+          <input type="number" id="Past_Flood_Events" name="Past_Flood_Events" required step="any" min="0" max="100" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+        
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Elevation" style="color: white; font-size: 16px; margin-bottom: 5px;">Elevation (m):</label>
+          <input type="number" id="Elevation" name="Elevation" required step="any" min="0" max="10000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Proximity_to_Fault_Lines" style="color: white; font-size: 16px; margin-bottom: 5px;">Proximity to Fault Lines (km):</label>
+          <input type="number" id="Proximity_to_Fault_Lines" name="Proximity_to_Fault_Lines" required step="any" min="0" max="1000" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+
+        <div style="flex: 0 0 23%; display: flex; flex-direction: column;">
+          <label for="Debris_Flow_Presence" style="color: white; font-size: 16px; margin-bottom: 5px;">Debris Flow Presence (count):</label>
+          <input type="number" id="Debris_Flow_Presence" name="Debris_Flow_Presence" required step="any" min="0" max="100" style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+        </div>
+      </div>
+
+      <!-- Sixth Column -->
+      <div style="display: flex; flex-wrap: wrap; gap: 15px; margin-top: 20px;">
+        <div style="flex: 0 0 96%; display: flex; flex-direction: column;">
+          <label for="Glacial_Lake_Type" style="color: white; font-size: 16px; margin-bottom: 5px;">Glacial Lake Type:</label>
+          <select id="Glacial_Lake_Type" name="Glacial_Lake_Type" required style="padding: 12px; border-radius: 5px; border: 1px solid #ddd; margin-bottom: 10px; font-size: 14px; transition: border-color 0.3s ease;">
+            <option value="">Select Glacial Lake Type</option>
+            <option value="1">Moraine-dammed</option>
+            <option value="2">Ice-dammed</option>
+            <option value="3">Bedrock-dammed</option>
+            <option value="4">Lateral moraine-dammed</option>
+            <option value="5">Terminal moraine-dammed</option>
+            <option value="6">Mixed-dammed</option>
+          </select>
+        </div>
+      </div>
+      
+      <!-- Submit Button -->
+      <button type="submit" style="background-color: #4CAF50; color: white; padding: 15px 32px; font-size: 16px; border: none; border-radius: 5px; cursor: pointer; transition: background-color 0.3s; grid-column: span 4; margin-top: 20px;">Submit</button>
+    </form>
+
+      <!-- Fetch viewer: show last fetched JSON and image preview -->
+      <div id="fetchViewer" style="width:80%; max-width:1000px; margin-top:18px; display:none;">
+        <div style="display:flex; gap:12px; align-items:flex-start;">
+          <div style="flex:1;">
+            <h3 style="color:white;margin-bottom:6px;">Last Sentinel Fetch (JSON)</h3>
+            <pre id="fetchJson" style="background:#fff;color:#000;padding:12px;border-radius:6px;max-height:320px;overflow:auto;">{}</pre>
+          </div>
+          <div style="width:320px;">
+            <h3 style="color:white;margin-bottom:6px;">Preview Image</h3>
+            <div style="background:#222;padding:8px;border-radius:6px;display:flex;align-items:center;justify-content:center;">
+              <img id="fetchImage" src="" alt="sentinel image" style="max-width:300px; max-height:300px; display:block;" />
+            </div>
+            <div id="fetchMeta" style="color:#ddd;margin-top:8px;font-size:13px;"></div>
+          </div>
+        </div>
+      </div>
+  </div>
+
+  <script>
+    // Basic form validation
+    function validateForm() {
+      const form = document.getElementById('predictionForm');
+      const inputs = form.getElementsByTagName('input');
+      const select = form.querySelector('select');
+      let isValid = true;
+
+      for (let i = 0; i < inputs.length; i++) {
+        if (!inputs[i].value) {
+          isValid = false;
+          alert('Please fill in all fields');
+          break;
+        }
+      }
+
+      if (!select.value) {
+        isValid = false;
+        alert('Please select a Glacial Lake Type');
+      }
+
+      return isValid;
+    }
+
+    // Input focus animation (border color change on focus)
+    const inputs = document.querySelectorAll('input, select');
+    inputs.forEach(input => {
+      input.addEventListener('focus', () => {
+        input.style.borderColor = '#4CAF50';
+      });
+
+      input.addEventListener('blur', () => {
+        input.style.borderColor = '#ddd';
+      });
+    });
+
+    // Require manual allow button to be clicked before enabling sentinel fetch
+    const allowBtn = document.getElementById('allowFetchBtn');
+    const fillBtn = document.getElementById('fillSentinel2Btn');
+    const autoBtn = document.getElementById('autoPredictBtn');
+    let allowed = false;
+
+    allowBtn.addEventListener('click', () => {
+      allowed = true;
+      fillBtn.disabled = false;
+      autoBtn.disabled = false;
+      // enable Fetch + Fill and View Last Fetch as well
+      const fetchFillEl = document.getElementById('fetchFillBtn');
+      if (fetchFillEl) fetchFillEl.disabled = false;
+      const viewEl = document.getElementById('viewFetchBtn');
+      if (viewEl) viewEl.disabled = false;
+      allowBtn.textContent = 'Fetch Allowed';
+      allowBtn.style.background = '#4CAF50';
+    });
+
+    function showClampWarning(msg){
+      // small non-blocking visual warning near top of form
+      let existing = document.getElementById('clampWarning');
+      if (!existing) {
+        existing = document.createElement('div');
+        existing.id = 'clampWarning';
+        existing.style.cssText = 'background:#ff980080;color:#000;padding:8px;border-radius:4px;margin:10px auto;width:80%;max-width:1000px;text-align:center;';
+        const container = document.querySelector('div[style*="min-height: 100vh"]');
+        container.insertBefore(existing, container.firstChild.nextSibling);
+      }
+      existing.textContent = msg;
+      // auto-hide after 6s
+      setTimeout(()=>{ try{ existing.remove(); }catch(e){} },6000);
+    }
+
+    function clampToInput(el, value){
+      if (!el) return value;
+      if (value === null || value === undefined || value === '') return null;
+      const num = Number(value);
+      if (isNaN(num)) return null;
+      const minAttr = el.getAttribute('min');
+      const maxAttr = el.getAttribute('max');
+      let min = (minAttr !== null) ? Number(minAttr) : null;
+      let max = (maxAttr !== null) ? Number(maxAttr) : null;
+      let clamped = num;
+      if (min !== null && clamped < min) clamped = min;
+      if (max !== null && clamped > max) clamped = max;
+      if (clamped !== num) {
+        showClampWarning(`${el.name || el.id}: value ${num} adjusted to ${clamped} to fit allowed range.`);
+      }
+      return clamped;
+    }
+
+    function fillFormFromData(data){
+        // Map sentinel module fields (keys returned by /api/lake) into the form
+        // Use sensible defaults when a field is missing so validation won't fail.
+        const defaults = {
+          Water_Level: 58.0,
+          Flow_Rate: 10.0,
+          Past_Flood_Events: 0,
+          Proximity_to_Fault_Lines: 10.0,
+          Debris_Flow_Presence: 0,
+          Glacial_Lake_Type: 1
+        };
+
+        // Numeric mappings
+        const map = {
+          // sentinel returns volume in million m3 under Lake_Volume_million_m3
+          Lake_Volume: (data.Lake_Volume_million_m3 !== undefined) ? Number(data.Lake_Volume_million_m3) * 1e6 : (data.Lake_Volume_m3 ?? data.Lake_Volume ?? null),
+          Lake_Area: data.Lake_Area_km2 ?? data.Lake_Area ?? null,
+          Lake_Depth: data.Lake_Depth_m ?? data.Lake_Depth ?? null,
+          Water_Temperature: data.Water_Temperature_C ?? data.Water_Temperature ?? null,
+          Precipitation: data.Precipitation_mm ?? data.Precipitation ?? data.Precipitation_mm_per_year ?? null,
+          // sentinel uses Ambient_Temperature_C
+          Temperature: data.Temperature_C ?? data.Temperature ?? data.Ambient_Temperature_C ?? null,
+          Wind_Speed: data.Wind_Speed_ms ?? data.Wind_Speed ?? null,
+          Humidity: data.Humidity_percent ?? data.Humidity ?? null,
+          Cloud_Cover: data.Cloud_Cover_percent ?? data.Cloud_Cover ?? null,
+          Elevation: data.Elevation_m ?? null,
+          Seismic_Activity: data.Seismic_Magnitude ?? data.Seismic_Activity ?? null,
+          Glacier_Meltwater_Contribution: data.Glacier_Meltwater_m3 ?? data.Glacier_Meltwater ?? null,
+          Glacier_Size: data.Glacier_Size_km2 ?? data.Glacier_Size ?? null,
+          Glacier_Mass_Balance: data.Glacier_Mass_Balance_m ?? data.Glacier_Mass_Balance ?? null,
+          Glacier_Ice_Thickness: data.Glacier_Ice_Thickness_m ?? data.Glacier_Ice_Thickness ?? null
+        };
+
+        // Apply mapped values (or defaults) to the form inputs with clamping
+        Object.entries(map).forEach(([formField, value]) => {
+          const el = document.getElementById(formField);
+          if (!el) return;
+          if (value === null || value === undefined) {
+            const def = defaults[formField];
+            if (def !== undefined) el.value = def;
+            else el.value = '';
+          } else {
+            const clamped = clampToInput(el, value);
+            el.value = (clamped === null) ? '' : clamped;
+          }
+        });
+
+        // Set fields that aren't directly available from sentinel data
+        const ensureSet = ['Flow_Rate','Past_Flood_Events','Proximity_to_Fault_Lines','Debris_Flow_Presence'];
+        ensureSet.forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          if (!el.value) el.value = defaults[id] ?? '';
+          else {
+            // clamp existing value
+            const clamped = clampToInput(el, el.value);
+            if (clamped !== null) el.value = clamped;
+          }
+        });
+
+        // Glacial lake type: sentinel returns a string like 'Moraine-dammed'
+        const glTypeEl = document.getElementById('Glacial_Lake_Type');
+        if (data.Glacial_Lake_Type && typeof data.Glacial_Lake_Type === 'string') {
+          if (data.Glacial_Lake_Type.toLowerCase().includes('moraine')) glTypeEl.value = '1';
+          else if (data.Glacial_Lake_Type.toLowerCase().includes('ice')) glTypeEl.value = '2';
+          else if (data.Glacial_Lake_Type.toLowerCase().includes('bedrock')) glTypeEl.value = '3';
+          else glTypeEl.value = String(defaults.Glacial_Lake_Type);
+        } else {
+          glTypeEl.value = String(defaults.Glacial_Lake_Type);
+        }
+        // Final pass: ensure every required input has a value (use min or default)
+        const form = document.getElementById('predictionForm');
+        const requiredEls = form.querySelectorAll('input[required], select[required]');
+        requiredEls.forEach(el => {
+          if (!el.value) {
+            // try min, then defaults map
+            const minAttr = el.getAttribute('min');
+            if (minAttr !== null) el.value = Number(minAttr);
+            else if (defaults[el.id] !== undefined) el.value = defaults[el.id];
+            else if (el.tagName.toLowerCase() === 'select') el.selectedIndex = 1; // pick first real option
+          }
+        });
+    }
+
+    fillBtn.addEventListener('click', async function() {
+      if (!allowed) {
+        alert('Please click "Allow Sentinel Fetch" first to enable fetching.');
+        return;
+      }
+      try {
+        const resp = await fetch('/get_sentinel2_data');
+        const data = await resp.json();
+        if (data.error) {
+          alert('Error fetching Sentinel-2 data: ' + data.error);
+          return;
+        }
+        // Prefer server-side normalization so the numeric values match exactly
+        try{
+          const normResp = await fetch('/normalize_row', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
+          const nj = await normResp.json();
+          if (nj && nj.normalized){
+            const norm = nj.normalized;
+            Object.keys(norm).forEach(k => {
+              const el = document.getElementById(k);
+              if (!el) return;
+              el.value = norm[k];
+            });
+          } else {
+            // fallback to client-side mapping
+            fillFormFromData(data);
+          }
+        }catch(e){
+          fillFormFromData(data);
+        }
+        updateFetchViewerWithData(data);
+        // indicate in main prediction box that form was filled (no prediction run)
+        setMainPrediction('Form filled from Sentinel-2 (no prediction run)', 'Fill from Sentinel-2');
+      } catch (e) {
+        alert('Error fetching Sentinel-2 data: ' + e);
+      }
+    });
+
+    // One-click Fetch + Fill: ask main app to trigger sentinel fetch_now and return row
+    const fetchFillBtn = document.getElementById('fetchFillBtn');
+    fetchFillBtn.addEventListener('click', async function(){
+      if (!allowed) {
+        alert('Please click "Allow Sentinel Fetch" first to enable fetching.');
+        return;
+      }
+      try {
+        fetchFillBtn.disabled = true;
+        fetchFillBtn.innerText = 'Fetching...';
+        const resp = await fetch('/fetch_and_fill', { method: 'POST' });
+        const data = await resp.json();
+        if (data.error) {
+          alert('Error fetching and filling: ' + data.error);
+          fetchFillBtn.innerText = 'Fetch + Fill';
+          fetchFillBtn.disabled = false;
+          return;
+        }
+        // Normalize via server then fill form to ensure identical numeric values
+        try{
+          const normResp = await fetch('/normalize_row', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
+          const nj = await normResp.json();
+          if (nj && nj.normalized){
+            const norm = nj.normalized;
+            Object.keys(norm).forEach(k => {
+              const el = document.getElementById(k);
+              if (!el) return;
+              el.value = norm[k];
+            });
+          } else {
+            fillFormFromData(data);
+          }
+        }catch(e){
+          fillFormFromData(data);
+        }
+        updateFetchViewerWithData(data);
+        // Also run a prediction using the fetched row so UI shows result (server may send mail per its settings)
+        try{
+          const predResp = await fetch('/prediction', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
+          const pj = await predResp.json();
+          if (!pj.error){
+            const label = pj.prediction || pj.pred;
+            const prob = pj.probability;
+            setMainPrediction(label + ' (from Fetch+Fill)', 'Fetch+Fill');
+            if (typeof prob === 'number') updateBackground(prob);
+          }
+        }catch(e){
+          console.debug('Fetch+Fill prediction failed:', e);
+        }
+      } catch (e) {
+        alert('Error fetching and filling: ' + e);
+      } finally {
+        fetchFillBtn.innerText = 'Fetch + Fill';
+        fetchFillBtn.disabled = false;
+      }
+    });
+
+    // View Last Fetch (shows JSON and image)
+    const viewFetchBtn = document.getElementById('viewFetchBtn');
+    viewFetchBtn.addEventListener('click', async function(){
+      if (!allowed) {
+        alert('Please click "Allow Sentinel Fetch" first to enable viewing.');
+        return;
+      }
+      try {
+        viewFetchBtn.disabled = true;
+        viewFetchBtn.innerText = 'Loading...';
+        const resp = await fetch('/get_sentinel2_data');
+        const data = await resp.json();
+        if (data.error) {
+          alert('Error fetching Sentinel-2 data: ' + data.error);
+          return;
+        }
+        updateFetchViewerWithData(data);
+      } catch (e) {
+        alert('Error loading last fetch: ' + e);
+      } finally {
+        viewFetchBtn.innerText = 'View Last Fetch';
+        viewFetchBtn.disabled = false;
+      }
+    });
+
+    function updateFetchViewerWithData(data){
+      const viewer = document.getElementById('fetchViewer');
+      const pre = document.getElementById('fetchJson');
+      const img = document.getElementById('fetchImage');
+      const meta = document.getElementById('fetchMeta');
+      try{
+        pre.textContent = JSON.stringify(data, null, 2);
+      }catch(e){ pre.textContent = String(data); }
+      // set image from sentinel module (avoid caching)
+      img.src = 'http://127.0.0.1:3000/api/image?ts=' + Date.now();
+      // show metadata if available and coordinates
+      let parts = [];
+      if (data.fetch_time) parts.push('Fetched: ' + data.fetch_time);
+      if (data.Lake_Area_km2) parts.push('Area: ' + data.Lake_Area_km2 + ' km²');
+      if (data.Lake_Volume_million_m3) parts.push('Volume (M m³): ' + data.Lake_Volume_million_m3);
+
+      // Try to extract coordinates from common keys
+      let lat = null, lon = null;
+      if (data.latitude !== undefined) lat = data.latitude;
+      if (data.longitude !== undefined) lon = data.longitude;
+      if (lat === null && data.lat !== undefined) lat = data.lat;
+      if (lon === null && data.lon !== undefined) lon = data.lon;
+      if (lat === null && data.centroid_lat !== undefined) lat = data.centroid_lat;
+      if (lon === null && data.centroid_lon !== undefined) lon = data.centroid_lon;
+      // geometry: { type: 'Point', coordinates: [lon, lat] }
+      if ((lat === null || lon === null) && data.geometry && Array.isArray(data.geometry.coordinates)){
+        lon = lon === null ? data.geometry.coordinates[0] : lon;
+        lat = lat === null ? data.geometry.coordinates[1] : lat;
+      }
+
+      let coordStr = '';
+      if (lat !== null && lon !== null) {
+        const latN = Number(lat).toFixed(6);
+        const lonN = Number(lon).toFixed(6);
+        coordStr = `${latN}, ${lonN}`;
+        parts.push('Coords: ' + coordStr);
+        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${latN},${lonN}`;
+        meta.innerHTML = parts.join(' • ') + `<br><a href="${mapsUrl}" target="_blank" style="color:#9fe">Open in Google Maps</a>`;
+      } else {
+        meta.textContent = parts.join(' • ');
+      }
+
+      viewer.style.display = 'block';
+      // scroll into view
+      viewer.scrollIntoView({behavior:'smooth', block:'center'});
+    }
+
+    // Enable view button when allowed
+    // Monitor control: start/stop the background auto-monitor on server
+    const autoMonitorBtn = document.getElementById('autoMonitorBtn');
+    const monitorStatusEl = document.getElementById('monitorStatus');
+
+    let monitorPollTimer = null;
+    // Update page background based on probability: green (low), orange (medium), red (high)
+    function updateBackground(prob){
+      // Background color changes disabled per user request.
+      return;
+    }
+
+    // Main prediction box setter (shows big text and source)
+    function setMainPrediction(text, source){
+      let box = document.getElementById('mainPredictionBox');
+      if (!box){
+        const container = document.getElementById('predictionContainer');
+        box = document.createElement('div');
+        box.id = 'mainPredictionBox';
+        box.className = 'result-box';
+        box.style.cssText = 'background-color: rgba(255, 255, 255, 0.12); padding: 18px; border-radius:6px; margin:12px; text-align:center; width:80%; max-width:1000px;';
+        container.insertBefore(box, container.children[3] || container.firstChild);
+      }
+      box.innerHTML = `<h1 style="color:white;margin:0;">${String(text)}</h1><div style="color:#cfe;margin-top:6px;font-size:13px;">Source: ${String(source || 'unknown')}</div>`;
+    }
+    async function refreshMonitorStatus(){
+      try{
+        const resp = await fetch('/monitor_status');
+        const j = await resp.json();
+        const running = !!j.running;
+        monitorStatusEl.textContent = running ? 'Running' : 'Stopped';
+        autoMonitorBtn.textContent = running ? 'Stop Auto Monitor' : 'Start Auto Monitor';
+        autoMonitorBtn.style.background = running ? '#f44336' : '#e91e63';
+        // details
+  const parts = [];
+  if (j.last_prediction_time) parts.push('Pred time: ' + new Date(j.last_prediction_time).toLocaleString());
+  else if (j.last_run) parts.push('Last run: ' + new Date(j.last_run).toLocaleString());
+  if (j.last_prediction) parts.push('Prediction: ' + j.last_prediction);
+  if (typeof j.last_prediction_prob === 'number') parts.push('P(flood)=' + (j.last_prediction_prob*100).toFixed(1) + '%');
+  if (j.last_email_sent_count) parts.push('Emails sent: ' + j.last_email_sent_count);
+  if (typeof j.consecutive_alerts === 'number') parts.push('Consec=' + j.consecutive_alerts);
+  if (typeof j.consecutive_positive_count === 'number' && j.consecutive_positive_count > 0) parts.push('Consec positives=' + j.consecutive_positive_count);
+  if (typeof j.dry_run !== 'undefined') parts.push('Emails enabled=' + (!j.dry_run));
+  if (j.last_error) parts.push('Last error: ' + j.last_error);
+  if (typeof j.threshold === 'number') parts.push('Threshold=' + Number(j.threshold).toFixed(2));
+  document.getElementById('monitorDetails').textContent = parts.join(' • ');
+  // reflect server settings into UI controls
+  try{
+    const consecEl = document.getElementById('consecutiveAlerts');
+    const enableEmailsEl = document.getElementById('enableEmails');
+    if (consecEl && typeof j.consecutive_alerts === 'number') consecEl.value = j.consecutive_alerts;
+    if (enableEmailsEl && typeof j.dry_run !== 'undefined') enableEmailsEl.checked = !j.dry_run;
+    const forceNoFloodEl = document.getElementById('forceNoFlood');
+    if (forceNoFloodEl && typeof j.force_no_flood !== 'undefined') forceNoFloodEl.checked = !!j.force_no_flood;
+  }catch(e){}
+  // update background according to reported probability
+  if (typeof j.last_prediction_prob === 'number') updateBackground(j.last_prediction_prob);
+  else updateBackground(null);
+  // update main prediction box with source when monitor reports a new prediction
+  if (j.last_prediction){
+    setMainPrediction(j.last_prediction + ' (from Auto Monitor)', 'Auto Monitor');
+  }
+
+        // Poll frequently while running to show activity
+        if (running && !monitorPollTimer){
+          monitorPollTimer = setInterval(refreshMonitorStatus, 1000);
+        } else if (!running && monitorPollTimer){
+          clearInterval(monitorPollTimer);
+          monitorPollTimer = null;
+        }
+      }catch(e){
+        monitorStatusEl.textContent = '';
+      }
+    }
+
+    autoMonitorBtn.addEventListener('click', async function(){
+      try{
+        autoMonitorBtn.disabled = true;
+        const resp = await fetch('/monitor_status');
+        const j = await resp.json();
+        if (j.running){
+          // stop
+          await fetch('/stop_monitor', { method: 'POST' });
+        } else {
+          // start - include threshold and interval
+          const thrEl = document.getElementById('probThreshold');
+          const intEl = document.getElementById('monitorInterval');
+          const consecEl = document.getElementById('consecutiveAlerts');
+          const enableEmailsEl = document.getElementById('enableEmails');
+          const forceNoFloodEl = document.getElementById('forceNoFlood');
+          let thr = 0.5;
+          let interval = 1;
+          let consec = 3;
+          let enableEmails = false;
+          let forceNoFlood = true;
+          try{ thr = Math.min(1, Math.max(0, parseFloat(thrEl.value))); }catch(e){}
+          try{ interval = Math.max(1, parseInt(intEl.value)); }catch(e){}
+          try{ consec = Math.max(1, parseInt(consecEl.value)); }catch(e){}
+          try{ enableEmails = !!enableEmailsEl.checked; }catch(e){}
+          try{ forceNoFlood = !!forceNoFloodEl.checked; }catch(e){}
+          await fetch('/start_monitor', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ threshold: thr, interval: interval, consecutive_alerts: consec, dry_run: !enableEmails, force_no_flood: forceNoFlood }) });
+        }
+        await refreshMonitorStatus();
+      }catch(e){
+        alert('Failed to toggle monitor: ' + e);
+      }finally{
+        autoMonitorBtn.disabled = false;
+      }
+    });
+
+    // initialize monitor status on page load
+    refreshMonitorStatus();
+
+    allowBtn.addEventListener('click', () => {
+      viewFetchBtn.disabled = false;
+    });
+
+    // Manual JSON predict / fill handlers
+    const predictJsonBtn = document.getElementById('predictJsonBtn');
+    const fillFromJsonBtn = document.getElementById('fillFromJsonBtn');
+    const jsonResult = document.getElementById('jsonResult');
+
+    function parseJsonInput(){
+      const txt = document.getElementById('jsonInput').value;
+      try{
+        return JSON.parse(txt);
+      }catch(e){
+        alert('Invalid JSON: ' + e);
+        return null;
+      }
+    }
+
+    predictJsonBtn.addEventListener('click', async function(){
+      const data = parseJsonInput();
+      if (!data) return;
+      predictJsonBtn.disabled = true;
+      jsonResult.textContent = 'Predicting...';
+      try{
+        const resp = await fetch('/prediction', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
+        const j = await resp.json();
+        if (j.error){
+          jsonResult.style.color = '#f66';
+          jsonResult.textContent = 'Error: ' + (j.exception || j.error);
+        } else {
+          jsonResult.style.color = '#9fe';
+          let txt = j.prediction || j.pred;
+          if (typeof j.probability === 'number') txt += ' (P=' + (j.probability*100).toFixed(1) + '%)';
+          if (j.time) txt += ' @ ' + new Date(j.time).toLocaleTimeString();
+          jsonResult.textContent = txt;
+          // update background if probability provided
+          if (typeof j.probability === 'number') updateBackground(j.probability);
+          // set main prediction box and indicate source
+          setMainPrediction(j.prediction || j.pred, 'Manual JSON');
+        }
+      }catch(e){
+        jsonResult.style.color = '#f66';
+        jsonResult.textContent = 'Request failed: ' + e;
+      }finally{
+        predictJsonBtn.disabled = false;
+      }
+    });
+
+    fillFromJsonBtn.addEventListener('click', async function(){
+      const data = parseJsonInput();
+      if (!data) return;
+      try{
+        // Use server normalization to fill the form exactly as the server will map it
+        const normResp = await fetch('/normalize_row', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data) });
+        const nj = await normResp.json();
+        if (nj && nj.normalized){
+          const norm = nj.normalized;
+          Object.keys(norm).forEach(k => {
+            const el = document.getElementById(k);
+            if (!el) return;
+            el.value = norm[k];
+          });
+        } else {
+          fillFormFromData(data);
+        }
+        jsonResult.style.color = '#9fe';
+        jsonResult.textContent = 'Form filled from JSON';
+        setMainPrediction('Form filled from JSON (no prediction run)', 'Manual JSON Fill');
+      }catch(e){
+        jsonResult.style.color = '#f66';
+        jsonResult.textContent = 'Failed to fill form: ' + e;
+      }
+    });
+  </script>
+{% endblock %}
